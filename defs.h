@@ -10,6 +10,7 @@ struct sleeplock;
 struct stat;
 struct superblock;
 
+typedef uint pte_t;
 // bio.c
 void            binit(void);
 struct buf*     bread(uint, uint);
@@ -120,7 +121,7 @@ void            userinit(void);
 int             wait(void);
 void            wakeup(void*);
 void            yield(void);
-
+int             shm_fork(struct proc*, struct proc*);
 // swtch.S
 void            swtch(struct context**, struct context*);
 
@@ -185,6 +186,14 @@ void            switchuvm(struct proc*);
 void            switchkvm(void);
 int             copyout(pde_t*, uint, void*, uint);
 void            clearpteu(pde_t *pgdir, char *uva);
+pte_t *         walkpgdir(pde_t *pgdir, const void *va, int alloc);
+int             mappages(pde_t *pgdir, void *va, uint size, uint pa, int perm);
 
+//shared memory
+void            shm_init(void);
+int             shmget(int, int, int);
+void*           shmat(int, void*, int);
+int             shmdt(void*);
+int             shmctl(int, int, void*);
 // number of elements in fixed-size array
 #define NELEM(x) (sizeof(x)/sizeof((x)[0]))

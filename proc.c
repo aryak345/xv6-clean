@@ -5,7 +5,7 @@
 #include "mmu.h"
 #include "x86.h"
 #include "proc.h"
-#include "spinlock.h"
+#include "shm.h"
 
 struct {
   struct spinlock lock;
@@ -19,7 +19,9 @@ extern void forkret(void);
 extern void trapret(void);
 
 static void wakeup1(void *chan);
-
+extern struct shm_table shm_table;
+extern pte_t* walkpgdir(pde_t*, const void*, int);
+extern int mappages(pde_t*, void*, uint, uint, int);
 void
 pinit(void)
 {
@@ -173,10 +175,67 @@ growproc(int n)
   switchuvm(curproc);
   return 0;
 }
+// Add this function to proc.c (before the fork() function)
 
-// Create a new process copying p as the parent.
-// Sets up stack to return as if from system call.
-// Caller must set state of returned proc to RUNNABLE.
+int shm_fork(struct proc *parent, struct proc *child){
+  if(parent == 0 || child == 0 || parent->pgdir == 0 || child->pgdir == 0){
+  	return -1;
+  }
+
+  acquire(&shm_table.lock);
+
+  for(int shmid=0;shmid< SHMMNI;shmid++){
+    struct shm_segment *seg= &shm_table.segments[shmid];
+
+    //if this shmid wasn't created, skip it
+    if(!seg->used){
+      continue;
+    }
+    
+    uint base= SHM_BASE + shmid * MAX_SHM_PAGES * PGSIZE;
+    uint end= base + seg->npages * PGSIZE;
+
+    //has parent mapped this segment?
+    int attached= 0;
+    for(uint va= base; va < end && !attached; va+= PGSIZE){
+      pte_t *pte= walkpgdir(parent->pgdir, (char*)va, 0);
+      if(pte && (*pte & PTE_P))
+        attached= 1;   //parent is using it
+    }
+
+    // if parent using this shared seg= give to child too
+    if(attached){
+      for(int i= 0;i<seg->npages;i++){
+        uint va= base + i * PGSIZE;
+
+        //unallocated page for a mapped segment
+        if(seg->pa_list[i] == 0){
+          cprintf("error: the page is has not been allocated yet. incorrect mapping");
+          release(&shm_table.lock);
+          return -1;
+        }
+
+        //actual physical address of this shared page
+        uint pa= seg->pa_list[i];
+
+        // map the same physical page inside the child's page table
+        if(mappages(child->pgdir, (char*)va,PGSIZE,pa,PTE_W | PTE_U) < 0){
+          cprintf("couldn't map page for shmid %d\n", shmid);
+          release(&shm_table.lock);
+          return -1;
+        }
+      }
+
+      //child is now also attached so increase count
+      seg->ds.shm_nattch++;
+    }
+  }
+  release(&shm_table.lock);
+  return 0;
+}
+
+
+// Then MODIFY the fork() function to call shm_fork_copy:
 int
 fork(void)
 {
@@ -196,6 +255,17 @@ fork(void)
     np->state = UNUSED;
     return -1;
   }
+
+  // *** ADD THIS: Copy shared memory mappings ***
+  if(shm_fork(curproc, np) < 0){
+    cprintf("fork: shm_fork_copy failed\n");
+    freevm(np->pgdir);
+    kfree(np->kstack);
+    np->kstack = 0;
+    np->state = UNUSED;
+    return -1;
+  }
+
   np->sz = curproc->sz;
   np->parent = curproc;
   *np->tf = *curproc->tf;

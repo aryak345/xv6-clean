@@ -37,3 +37,10 @@ void* memset(void*, int, uint);
 void* malloc(uint);
 void free(void*);
 int atoi(const char*);
+
+//shared memory
+int shmget(int, int, int);
+void* shmat(int, void*, int);
+int shmdt(void*);
+int shmctl(int, int, void*);
+

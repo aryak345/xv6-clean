@@ -6,6 +6,7 @@
 #include "memlayout.h"
 #include "mmu.h"
 #include "proc.h"
+#include "shm.h"
 
 int
 sys_fork(void)
@@ -88,4 +89,61 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+extern int shmget(int, int, int);
+extern int shmdt(void*);
+extern void* shmat(int, void*, int);
+extern int shmctl(int, int, void*);
+
+int sys_shmget(void){
+  int key, size, shmflg;
+  if(argint(0, &key) < 0)
+    return -1;
+  if(argint(1, &size) < 0)
+    return -1;
+  if(argint(2, &shmflg) < 0)
+    return -1;
+  return shmget(key, size, shmflg);
+}
+
+void* sys_shmat(void){
+  int shmid, shmflg, shmaddr;
+  if(argint(0, &shmid) < 0)
+    return (void*)0;
+  if(argint(1,&shmaddr)<0)
+    return (void*)0;
+  if(argint(2, &shmflg) < 0)
+    return (void*)0;
+  return shmat(shmid, (void*)shmaddr, shmflg);
+}
+
+int sys_shmdt(void){
+  int shmaddr;
+  if(argint(0,&shmaddr) < 0)
+    return 0;
+  return shmdt((void*)shmaddr);
+}
+
+
+int sys_shmctl(void){
+  int shmid, cmd, buf_addr;
+  struct shmid_ds *buf;
+  
+  if(argint(0, &shmid) < 0)
+    return -1;
+  if(argint(1, &cmd) < 0)
+    return -1;
+  if(argint(2, &buf_addr) < 0)
+    return -1;
+  
+  // buf can be null for IPC_RMID
+  if(buf_addr==0){
+    buf= 0;
+  } 
+  else{
+    buf=(struct shmid_ds*)buf_addr;
+  }
+  
+  return shmctl(shmid, cmd, buf);
 }
